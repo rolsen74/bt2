@@ -26,6 +26,13 @@ BT2_ReadAudioBytes ( struct BTAudioSource * source, uint8_t * data, uint32_t len
 
 		bytes = source->Read ( source->File, data, length );
 
+		if ( ( ! bytes ) && ( source->Sent ) )
+		{
+			source->Ended = 1;
+
+			return ( 0 );
+		}
+
 		if ( ( bytes <= 0 ) || ( (uint32_t)bytes > length ) )
 		{
 			return ( 0 );

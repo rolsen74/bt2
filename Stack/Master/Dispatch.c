@@ -139,6 +139,7 @@ Submit ( struct Bluetooth2Base * base, struct BT2ControlCall * call )
 	request.Probe	 = &job->Probe;
 	request.Route	 = &location;
 	request.Caller	 = NULL;
+	request.RoutedPCM = FALSE;
 
 	call->Result = BT2_QueueProbe ( base, &request );
 

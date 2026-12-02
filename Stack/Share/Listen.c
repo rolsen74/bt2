@@ -61,9 +61,8 @@ ServePeer ( struct BTShareServer * server, struct BTL2CAPLink * link, const uint
 		return ( BT_HCI_OK );
 	}
 
-	keys.Saved	  = session.Key;
-	keys.NewValid = FALSE;
-	keys.Sent	  = FALSE;
+	keys = (struct BTPairKeys){ 0 };
+	keys.Saved = session.Key;
 
 	result = BT2_AcceptClassicLink ( &link->Transport->HCI, &link->Peer, &keys, &link->Handle, error );
 

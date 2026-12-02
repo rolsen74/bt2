@@ -65,7 +65,7 @@ SaveReport ( struct BTLERequest * request, const uint8_t * report )
 	uint32_t		   index;
 	uint32_t		   byte;
 	uint32_t		   size;
-	uint8_t			   rssi;
+	int32_t			   rssi;
 
 	size = report[8];
 
@@ -116,10 +116,12 @@ SaveReport ( struct BTLERequest * request, const uint8_t * report )
 	}
 
 	rssi = report[LE_REPORT_HEADER + size];
+	rssi = ( rssi < 128 ) ? rssi : rssi - 256;
 
-	if ( rssi != BT_LE_RSSI_UNKNOWN )
+	// An unavailable or out-of-range sample leaves the last valid value intact.
+	if ( ( rssi >= -127 ) && ( rssi <= 20 ) )
 	{
-		device->RSSI = ( rssi < 128 ) ? rssi : (int32_t)rssi - 256;
+		device->RSSI = rssi;
 	}
 
 	if ( report[0] == LE_SCAN_RESPONSE )

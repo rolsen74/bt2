@@ -168,12 +168,22 @@ PlayOnLink ( struct BTAVDTPSession * session, struct BTHCIError * error )
 
 	uint8_t configuration[12] = { 0, 4, 1, 0, 7, 6, 0, 0 };
 
-	result = BT2_OpenChannel ( session->Link, BT_AVDTP_PSM, BT_AVDTP_SIGNAL_CID, &session->SignalCID, error );
+	session->Source->Stage = "L2CAP signaling connect";
+
+	result = BT2_OpenTimedChannel ( session->Link, BT_AVDTP_PSM, BT_AVDTP_SIGNAL_CID, &session->SignalCID,
+		session->Source->Now, session->Source->Clock, error );
 
 	if ( result != BT_HCI_OK )
 	{
+		if ( session->SignalCID )
+		{
+			session->Source->Stage = "L2CAP signaling configuration";
+		}
+
 		return ( result );
 	}
+
+	session->Source->Stage = "AVDTP signaling";
 
 	result = SelectSink ( session, &configuration[8], error );
 
@@ -196,36 +206,52 @@ PlayOnLink ( struct BTAVDTPSession * session, struct BTHCIError * error )
 	if ( result == BT_HCI_OK )
 	{
 		session->Link->PeerMTU = BT_L2CAP_MTU;
+		session->Source->Stage = "L2CAP media connect";
 
-		result = BT2_OpenChannel ( session->Link, BT_AVDTP_PSM, BT_AVDTP_MEDIA_CID, &session->MediaCID, error );
+		result = BT2_OpenTimedChannel ( session->Link, BT_AVDTP_PSM, BT_AVDTP_MEDIA_CID, &session->MediaCID,
+			session->Source->Now, session->Source->Clock, error );
+
+		if ( ( result != BT_HCI_OK ) && ( session->MediaCID ) )
+		{
+			session->Source->Stage = "L2CAP media configuration";
+		}
 	}
 
 	if ( result == BT_HCI_OK )
 	{
+		session->Source->Stage = "AVDTP start";
+
 		result = BT2_AVDTPCommand ( session, 7, &session->Sink, 1, &response, error );
 	}
 
 	if ( result == BT_HCI_OK )
 	{
+		session->Source->Stage = "SBC streaming";
+
 		result = BT2_StreamSBC ( session, error );
 	}
 
 	if ( result == BT_HCI_OK )
 	{
+		session->Source->Stage = "AVDTP close";
+
 		result = BT2_AVDTPCommand ( session, 8, &session->Sink, 1, &response, error );
 	}
 	else if ( ( result != BT_RFCOMM_CANCELLED ) && ( ! BT2_LinkCancelled ( session->Link ) ) )
 	{
 		uint8_t failedSignal;
 		uint8_t failedStatus;
+		int creditReadFailed;
 
 		failedSignal = session->Source->Request->Signal;
 		failedStatus = session->Source->Request->Status;
+		creditReadFailed = session->Link->CreditReadFailed;
 
 		BT2_AVDTPCommand ( session, 10, &session->Sink, 1, &response, &cleanupError );
 
 		session->Source->Request->Signal = failedSignal;
 		session->Source->Request->Status = failedStatus;
+		session->Link->CreditReadFailed = creditReadFailed;
 	}
 
 	return ( result );
@@ -246,6 +272,8 @@ BT2_PlayA2DP ( const struct BTACLTransport * transport, struct BTAudioSource * s
 		return ( BT_RFCOMM_CANCELLED );
 	}
 
+	source->Stage = "Classic link setup";
+
 	result = BT2_OpenDataLinkWithPackets ( &link, transport, source->Request->Address, key, BT_ACL_PACKETS_AUDIO, error );
 
 	if ( result != BT_HCI_OK )
@@ -265,6 +293,12 @@ BT2_PlayA2DP ( const struct BTACLTransport * transport, struct BTAudioSource * s
 	session.Codec.nsubbands = 8;
 
 	result = PlayOnLink ( &session, error );
+	source->CreditReadFailed = link.CreditReadFailed;
+
+	if ( result == BT_HCI_OK )
+	{
+		source->Stage = "Classic link disconnect";
+	}
 
 	return ( BT2_CloseDataLink ( &link, result, error ) );
 }

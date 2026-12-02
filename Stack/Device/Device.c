@@ -9,6 +9,7 @@
 // --
 
 #include "bt2_device.h"
+#include <interfaces/bluetooth2audio.h>
 #include "bt2_prefs.h"
 #include "bt2_share.h"
 
@@ -150,7 +151,25 @@ static const struct TagItem MainTags[] = //
 	  { MIT_Version, BLUETOOTH2_INTERFACE_VERSION },
 	  { TAG_END, 0 } };
 
-const PTR DeviceInterfaces[] = { (PTR)ManagerTags, (PTR)MainTags, NULL };
+S32 BT2_AudioRouteAddController ( struct Bluetooth2AudioIFace *, struct MsgPort *, const struct BTControllerLocation * );
+enum BTHCIResult BT2_AudioRoutePlayController ( struct Bluetooth2AudioIFace *, const uint8_t *, struct BTAudioRoute *, struct BTHCIError * );
+enum BTHCIResult BT2_AudioRoutePlay ( struct Bluetooth2AudioIFace *, const struct BTACLTransport *, struct BTAudioRoute *, struct BTHCIError * );
+
+static const PTR AudioRouteVectors[] =
+{
+	(PTR)_main_Obtain, (PTR)_main_Release, NULL, NULL,
+	(PTR)BT2_AudioRouteAddController, (PTR)BT2_AudioRoutePlayController, (PTR)BT2_AudioRoutePlay, (PTR)-1
+};
+
+static const struct TagItem AudioRouteTags[] =
+{
+	{ MIT_Name, (Tag)BLUETOOTH2_AUDIO_INTERFACE },
+	{ MIT_VectorTable, (Tag)AudioRouteVectors },
+	{ MIT_Version, BLUETOOTH2_AUDIO_VERSION },
+	{ TAG_END, 0 }
+};
+
+const PTR DeviceInterfaces[] = { (PTR)ManagerTags, (PTR)MainTags, (PTR)AudioRouteTags, NULL };
 
 // --
 

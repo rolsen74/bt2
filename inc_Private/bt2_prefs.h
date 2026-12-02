@@ -24,6 +24,7 @@ void BT2_ShareRuleName( STRPTR name, const uint8_t *local, const uint8_t *peer )
 #define BT_SHARE_RULE_NAME_SIZE ( BT_BOND_NAME_SIZE + 6 )
 
 void BT2_BondName( STRPTR name, const uint8_t *local, const uint8_t *peer );
+S32 BT2_DeletePeerBond( struct DOSIFace *dos, const uint8_t *local, const uint8_t *peer, const char *name );
 S32 BT2_ReadAutoPeer( struct DOSIFace *dos, const uint8_t *local, uint8_t *peer );
 void BT2_StartPrefsWorker( struct Bluetooth2Base *base, U32 unit, struct MsgPort *port );
 void BT2_PrefsInputState( struct BTController *controller, enum BT2PrefsState state );

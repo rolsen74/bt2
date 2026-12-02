@@ -104,9 +104,8 @@ RunBond ( struct Bluetooth2Base * base, struct DOSIFace * dos, const struct BTHC
 	U32		byte;
 	S32		savedOK;
 
-	keys.Saved	  = NULL;
-	keys.NewValid = 0;
-	keys.Sent	  = 0;
+	keys = (struct BTPairKeys){ 0 };
+	keys.JustWorks = ( ! bond->Reconnect ) && ( ! bond->Peer.PINLength );
 
 	if ( bond->Reconnect )
 	{
@@ -173,7 +172,7 @@ BT2_Bond ( struct Bluetooth2Base * base, const struct BTHCITransport * transport
 	char name[BT_BOND_NAME_SIZE];
 
 	if ( ( ! bond ) || ( bond->Peer.PINLength > BT_PIN_MAX )
-		 || ( bond->Reconnect ? bond->Peer.PINLength != 0 : bond->Peer.PINLength == 0 ) )
+		 || ( ( bond->Reconnect ) && ( bond->Peer.PINLength ) ) )
 	{
 		return ( BT_HCI_INVALID_ARGUMENT );
 	}

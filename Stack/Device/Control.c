@@ -47,7 +47,7 @@ _main_control_Submit ( struct Bluetooth2IFace * self, enum BT2ManagedOperation t
 	struct BT2ControlCall call;
 
 	if ( ( ! registration ) || ( ! id ) || ( ( type != BT2_MANAGED_SCAN ) && ( type != BT2_MANAGED_PAIR ) )
-		 || ( ( type == BT2_MANAGED_PAIR ) && ( ! pair || ! pair->PINLength || ( pair->PINLength > BT_PIN_MAX ) ) ) )
+		 || ( ( type == BT2_MANAGED_PAIR ) && ( ! pair || ( pair->PINLength > BT_PIN_MAX ) ) ) )
 	{
 		return ( BT_HCI_INVALID_ARGUMENT );
 	}

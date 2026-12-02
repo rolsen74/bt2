@@ -55,6 +55,7 @@ BT2_OpenDataLinkWithPackets ( struct BTL2CAPLink * link, const struct BTACLTrans
 	link->PeerMTU			= BT_L2CAP_MTU;
 	link->Cancel			= NULL;
 	link->ExtraReadTimeouts = 0;
+	link->CreditReadFailed = 0;
 	link->Handle			= BT_CLASSIC_INVALID_HANDLE;
 	link->Peer.PINLength	= 0;
 
@@ -63,9 +64,8 @@ BT2_OpenDataLinkWithPackets ( struct BTL2CAPLink * link, const struct BTACLTrans
 		link->Peer.Address[byte] = address[byte];
 	}
 
-	keys.Saved	  = key;
-	keys.NewValid = 0;
-	keys.Sent	  = 0;
+	keys = (struct BTPairKeys){ 0 };
+	keys.Saved = key;
 
 	result = BT2_OpenClassicLink ( &transport->HCI, &link->Peer, key ? &keys : NULL, packetTypes, &link->Handle, error );
 

@@ -43,6 +43,7 @@ enum GadgetID
 	GAD_SHARE_BOOT,
 	GAD_SHARE_STATUS,
 	GAD_AUDIO_OUTPUT,
+	GAD_AUDIO_CLEAR,
 	GAD_AUDIO_PLAY,
 	GAD_AUDIO_STOP,
 	GAD_AUDIO_STATUS,
@@ -106,7 +107,7 @@ struct PrefsWindow
 	char Status[100];
 };
 
-#define PREFS_VERSION "Bluetooth2 1.8 (26.11.2026)"
+#define PREFS_VERSION "Bluetooth2 1.11 (02.12.2026)"
 
 int Prefs_OpenWindow( struct PrefsWindow *gui );
 void Prefs_CloseWindow( struct PrefsWindow *gui );

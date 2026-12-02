@@ -14,10 +14,13 @@ typedef uint32_t U32;
 typedef int32_t	 S32;
 typedef void *	 PTR;
 
-#define VERSTR				  "v1.34"
 #define BLUETOOTH2_VERSION	  1
-#define BLUETOOTH2_REVISION	  34
-#define BLUETOOTH2_ID		  BLUETOOTH2_NAME " 1.34 (26.11.2026)"
+#define BLUETOOTH2_REVISION    40
+#define BT2_STRINGIFY_VALUE(x) #x
+#define BT2_STRINGIFY(x) BT2_STRINGIFY_VALUE(x)
+#define BLUETOOTH2_RELEASE BT2_STRINGIFY(BLUETOOTH2_VERSION) "." BT2_STRINGIFY(BLUETOOTH2_REVISION)
+#define VERSTR "v" BLUETOOTH2_RELEASE
+#define BLUETOOTH2_ID BLUETOOTH2_NAME " " BLUETOOTH2_RELEASE " (02.12.2026)"
 
 #define BT2_CAP_INQUIRY		  ( 1U << 0 )
 #define BT2_CAP_PAIRING		  ( 1U << 1 )
@@ -33,6 +36,7 @@ typedef void *	 PTR;
 #define BT2_CAP_OBJECTPUSH	  ( 1U << 11 )
 #define BT2_CAP_LE			  ( 1U << 12 )
 #define BT2_CAP_A2DP		  ( 1U << 13 )
+#define BT2_CAP_PCM_ROUTE      ( 1U << 18 )
 #define BT2_CAP_PCM			  ( 1U << 14 )
 #define BT2_CAP_HID			  ( 1U << 15 )
 #define BT2_CAP_HID_INPUT	  ( 1U << 16 )
@@ -121,6 +125,7 @@ struct BT2MasterRequest
 	struct BTControllerLocation *		Route;
 	struct Task *						Caller;
 	struct BT2ControlCall *				Control;
+	S32 RoutedPCM;
 };
 
 S32	 BT2_MasterStart ( struct Bluetooth2Base * base );
@@ -139,6 +144,8 @@ void BT2_ControlComplete ( struct Bluetooth2Base * base, struct Message * messag
 void BT2_ReleaseController ( struct Bluetooth2Base * base, struct BTController * controller );
 enum BTHCIResult BT2_RequestForController ( struct Bluetooth2Base * base, U32 unit, const struct BTController * expected,
 											struct BTControllerLocation * location, struct BTControllerProbe * probe );
+enum BTHCIResult BT2_RequestPCMRoute ( struct Bluetooth2Base * base, const struct BTController * controller,
+	struct BTControllerLocation * location, struct BTControllerProbe * probe );
 enum BTHCIResult BT2_RequestController ( struct Bluetooth2Base * base, U32 unit, struct BTControllerLocation * location,
 										 struct BTControllerProbe * probe );
 

@@ -113,6 +113,7 @@ BT2_WriteL2CAP ( struct BTL2CAPLink * link, uint16_t cid, const uint8_t * data, 
 		return ( BT_HCI_INVALID_ARGUMENT );
 	}
 
+	link->CreditReadFailed = 0;
 	error->Opcode = 0;
 	error->Status = 0;
 	basic[0]	  = length & 0xff;
@@ -134,6 +135,8 @@ BT2_WriteL2CAP ( struct BTL2CAPLink * link, uint16_t cid, const uint8_t * data, 
 
 			if ( result != BT_HCI_OK )
 			{
+				link->CreditReadFailed = result == BT_ACL_READ_ERROR;
+
 				return ( result );
 			}
 		}

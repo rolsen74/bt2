@@ -257,6 +257,11 @@ PeerAction ( struct PrefsWindow * gui, ULONG id )
 
 	result = gui->Bluetooth->control_PeerAction ( gui->Adapter.Address, peer->Address, action );
 
+	if ( action == BT2_PREFS_FORGET )
+	{
+		gui->Bluetooth->control_AudioOutput ( &gui->AudioOutput, FALSE );
+	}
+
 	if ( ( action == BT2_PREFS_AUTO_ON ) && ( result == BT_HCI_CONTROLLER_BUSY ) )
 	{
 		Prefs_SetStatus ( gui, "This stick already has file sharing set to start at boot." );
@@ -337,6 +342,7 @@ WindowEvents ( struct PrefsWindow * gui )
 						Prefs_ShareAction ( gui, id );
 						break;
 					case GAD_AUDIO_OUTPUT:
+					case GAD_AUDIO_CLEAR:
 					case GAD_AUDIO_PLAY:
 					case GAD_AUDIO_STOP:
 						Prefs_AudioAction ( gui, id );

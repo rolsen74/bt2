@@ -232,7 +232,7 @@ BT2_StreamSBC ( struct BTAVDTPSession * session, struct BTHCIError * error )
 		return ( BT_HCI_TIMER_ERROR );
 	}
 
-	while ( ( source->Live ) || ( source->BytesLeft ) )
+	while ( ( ! source->Ended ) && ( ( source->Live ) || ( source->BytesLeft ) ) )
 	{
 		inputSamples = 0;
 
@@ -242,6 +242,11 @@ BT2_StreamSBC ( struct BTAVDTPSession * session, struct BTHCIError * error )
 
 			if ( ! samples )
 			{
+				if ( source->Ended )
+				{
+					break;
+				}
+
 				return ( BT2_LinkCancelled ( session->Link ) ? BT_RFCOMM_CANCELLED : BT_RFCOMM_FILE_ERROR );
 			}
 
@@ -252,6 +257,11 @@ BT2_StreamSBC ( struct BTAVDTPSession * session, struct BTHCIError * error )
 			{
 				return ( BT_HCI_UNSUPPORTED );
 			}
+		}
+
+		if ( ! count )
+		{
+			break;
 		}
 
 		packet[2]  = sequence >> 8;
@@ -268,6 +278,12 @@ BT2_StreamSBC ( struct BTAVDTPSession * session, struct BTHCIError * error )
 		}
 
 		source->Request->FramesSent += inputSamples;
+
+		if ( source->Sent )
+		{
+			source->Sent ( source->File, source->Request->FramesSent );
+		}
+
 		sequence++;
 		samples = count * SBC_MAX_SAMPLES;
 		timestamp += samples;

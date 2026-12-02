@@ -81,7 +81,7 @@ Prefs_RefreshControls ( struct PrefsWindow * gui )
 	disabled[GAD_PAIR]		 = ! idle || ! peer || bonded;
 	disabled[GAD_CONNECT]	 = ! idle || ! bonded || ! gui->Adapter.HID;
 	disabled[GAD_DISCONNECT] = ! ready || ! active || gui->Adapter.State == BT2_PREFS_DISCONNECTING;
-	disabled[GAD_FORGET]	 = ! ready || ! bonded || active;
+	disabled[GAD_FORGET]	 = ! ready || ! bonded || ( active && gui->Adapter.State != BT2_PREFS_PLAYING );
 	disabled[GAD_AUTO]		 = ! ready || ! bonded || ! gui->Adapter.HID;
 
 	for ( id = GAD_ADAPTER; id <= GAD_AUTO; id++ )
@@ -110,6 +110,8 @@ PeerStatus ( const struct PrefsWindow * gui, const struct PeerRow * peer )
 				return ( "Connecting" );
 			case BT2_PREFS_CONNECTED:
 				return ( "Connected" );
+			case BT2_PREFS_PLAYING:
+				return ( "Playing audio" );
 			case BT2_PREFS_DISCONNECTING:
 				return ( "Disconnecting" );
 		}

@@ -20,6 +20,7 @@ struct BTL2CAPLink
 	uint16_t PeerMTU;
 	const uint32_t *Cancel;
 	uint32_t ExtraReadTimeouts;
+	int CreditReadFailed;
 };
 
 struct BTL2CAPPacket
@@ -27,6 +28,17 @@ struct BTL2CAPPacket
 	uint8_t Data[BT_L2CAP_MTU + BT_L2CAP_HEADER];
 	uint32_t Length;
 	uint16_t CID;
+};
+
+struct BTL2CAPReadWindow
+{
+	uint32_t (*Now)( void *context );
+	void *Context;
+	uint32_t Deadline;
+	uint32_t AssemblyDeadline;
+	uint32_t Timeouts;
+	uint32_t TimeoutLimit;
+	int Partial;
 };
 
 struct BTL2CAPSignal
@@ -52,6 +64,8 @@ BT2_LinkCancelled( const struct BTL2CAPLink *link )
 enum BTHCIResult BT2_OpenDataLink( struct BTL2CAPLink *link, const struct BTACLTransport *transport,
 	const uint8_t *address, struct BTHCIError *error );
 enum BTHCIResult BT2_CloseDataLink( struct BTL2CAPLink *link, enum BTHCIResult previous, struct BTHCIError *error );
+enum BTHCIResult BT2_ReadL2CAPWindow( struct BTL2CAPLink *link, struct BTL2CAPPacket *pdu,
+	uint32_t *reads, struct BTL2CAPReadWindow *window, struct BTHCIError *error );
 enum BTHCIResult BT2_ReadL2CAPWithTimeouts( struct BTL2CAPLink *link, struct BTL2CAPPacket *pdu,
 	uint32_t *reads, uint32_t retryLimit, struct BTHCIError *error );
 enum BTHCIResult BT2_ReadL2CAP( struct BTL2CAPLink *link, struct BTL2CAPPacket *pdu,
@@ -67,6 +81,8 @@ enum BTHCIResult BT2_ConfigurePeer( struct BTL2CAPLink *link, const struct BTL2C
 	uint16_t remoteCID, struct BTHCIError *error );
 enum BTHCIResult BT2_OpenChannel( struct BTL2CAPLink *link, uint16_t psm, uint16_t localCID,
 	uint16_t *remoteCID, struct BTHCIError *error );
+enum BTHCIResult BT2_OpenTimedChannel( struct BTL2CAPLink *link, uint16_t psm, uint16_t localCID,
+	uint16_t *remoteCID, uint32_t (*now)(void *), void *context, struct BTHCIError *error );
 enum BTHCIResult BT2_ServiceSignal( struct BTL2CAPLink *link, const struct BTL2CAPSignal *signal,
 	struct BTHCIError *error );
 

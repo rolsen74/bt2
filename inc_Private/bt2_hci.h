@@ -19,6 +19,11 @@ struct BTPairKeys
 	uint8_t New[BT_LINK_KEY_SIZE];
 	uint8_t NewValid;
 	uint8_t Sent;
+	uint8_t JustWorks;
+	uint8_t CapabilityReplied;
+	uint8_t PeerAllows;
+	uint8_t Confirmed;
+	uint8_t Complete;
 };
 
 enum BTHCIResult BT2_PairWithKeys( const struct BTHCITransport *transport,

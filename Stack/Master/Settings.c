@@ -252,6 +252,60 @@ BT2_StartupShareSettings ( struct Bluetooth2Base * base, struct BT2StartupShare 
 
 // --
 
+// The caller holds BondLock across the route update and bond deletion.
+S32
+BT2_DeletePeerBond ( struct DOSIFace * dos, const uint8_t * local, const uint8_t * peer, const char * name )
+{
+	uint8_t cleared[14];
+	uint8_t data[15];
+	S32 length;
+	S32 matches;
+	U32 index;
+
+	length = dos->GetVar ( AUDIO_OUTPUT_VAR, (STRPTR)data, sizeof ( data ), SETTINGS_FLAGS );
+
+	if ( ( length < 0 ) && ( dos->IoErr () != ERROR_OBJECT_NOT_FOUND ) )
+	{
+		return ( FALSE );
+	}
+
+	matches = ( length == 14 ) && ( data[0] == SETTINGS_VERSION ) && ( data[1] == 1 );
+
+	for ( index = 0; ( matches ) && ( index < 6 ); index++ )
+	{
+		matches = ( data[2 + index] == local[index] ) && ( data[8 + index] == peer[index] );
+	}
+
+	if ( matches )
+	{
+		for ( index = 1; index < sizeof ( cleared ); index++ )
+		{
+			cleared[index] = 0;
+		}
+
+		cleared[0] = SETTINGS_VERSION;
+
+		if ( ! SaveSetting ( dos, AUDIO_OUTPUT_VAR, cleared, sizeof ( cleared ) ) )
+		{
+			return ( FALSE );
+		}
+	}
+
+	if ( ( dos->DeleteVar ( name, BT_BOND_FLAGS | GVF_SAVE_VAR ) ) || ( dos->IoErr () == ERROR_OBJECT_NOT_FOUND ) )
+	{
+		return ( TRUE );
+	}
+
+	if ( matches )
+	{
+		SaveSetting ( dos, AUDIO_OUTPUT_VAR, data, sizeof ( cleared ) );
+	}
+
+	return ( FALSE );
+}
+
+// --
+
 enum BTHCIResult
 BT2_AudioOutputSettings ( struct Bluetooth2Base * base, struct BT2AudioOutput * settings, U32 save )
 {

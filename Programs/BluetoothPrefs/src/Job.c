@@ -40,16 +40,19 @@ Prefs_StartJob ( struct PrefsWindow * gui, int pair )
 
 		length = pin ? strlen ( (const char *)pin ) : 0;
 
-		if ( ( ! peer ) || ( ! length ) || ( length > BT_PIN_MAX ) )
+		if ( ( ! peer ) || ( length > BT_PIN_MAX ) )
 		{
-			Prefs_SetStatus ( gui, "Select a device and enter its PIN (1-16 characters)." );
+			Prefs_SetStatus ( gui, "Select a device and leave PIN blank for Just Works, or enter its PIN." );
 
 			return ( FALSE );
 		}
 
 		memcpy ( request.Address, peer->Address, 6 );
 
-		memcpy ( request.PIN, (const void *)pin, length );
+		if ( length )
+		{
+			memcpy ( request.PIN, (const void *)pin, length );
+		}
 
 		request.PINLength = length;
 
@@ -123,7 +126,14 @@ Prefs_PollJob ( struct PrefsWindow * gui )
 		Prefs_RebuildRows ( gui, TRUE );
 	}
 
-	Prefs_ResultStatus ( gui, result == BT_HCI_OK ? status.Result : result, &status.Error );
+	if ( ( ! gui->Job.Pair ) && ( result == BT_HCI_OK ) && ( status.Result == BT_HCI_OK ) && ( ! gui->Reports ) )
+	{
+		Prefs_SetStatus ( gui, "No discoverable devices found. Put the speaker in pairing mode and scan again." );
+	}
+	else
+	{
+		Prefs_ResultStatus ( gui, result == BT_HCI_OK ? status.Result : result, &status.Error );
+	}
 }
 
 // --

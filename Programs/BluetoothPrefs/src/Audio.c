@@ -34,6 +34,9 @@ Prefs_RefreshAudio ( struct PrefsWindow * gui )
 	RefreshSetGadgetAttrs ( (struct Gadget *)gui->Gadgets[GAD_AUDIO_OUTPUT], gui->Window, NULL, GA_Disabled,
 							gui->AudioJob || ! ( peer && peer->Saved && gui->HaveAdapter && gui->Adapter.Ready ), TAG_END );
 
+	RefreshSetGadgetAttrs ( (struct Gadget *)gui->Gadgets[GAD_AUDIO_CLEAR], gui->Window, NULL, GA_Disabled,
+							gui->AudioJob || ! gui->AudioOutput.Selected, TAG_END );
+
 	RefreshSetGadgetAttrs ( (struct Gadget *)gui->Gadgets[GAD_AUDIO_PLAY], gui->Window, NULL, GA_Disabled,
 							gui->AudioJob || ! gui->AudioOutput.Selected, TAG_END );
 
@@ -63,24 +66,34 @@ Prefs_RefreshAudio ( struct PrefsWindow * gui )
 // --
 
 static void
-SaveAudioOutput ( struct PrefsWindow * gui )
+SaveAudioOutput ( struct PrefsWindow * gui, int select )
 {
 	struct BT2AudioOutput settings;
 	struct PeerRow *	  peer;
 	enum BTHCIResult	  result;
 
-	peer = Prefs_Selected ( gui );
-
-	if ( ( ! peer ) || ( ! peer->Saved ) || ( ! gui->HaveAdapter ) || ( ! gui->Adapter.Ready ) || ( gui->AudioJob ) )
+	if ( gui->AudioJob )
 	{
 		return;
 	}
 
-	settings.Selected = TRUE;
+	settings = (struct BT2AudioOutput){ 0 };
 
-	memcpy ( settings.Local, gui->Adapter.Address, sizeof ( settings.Local ) );
+	if ( select )
+	{
+		peer = Prefs_Selected ( gui );
 
-	memcpy ( settings.Peer, peer->Address, sizeof ( settings.Peer ) );
+		if ( ( ! peer ) || ( ! peer->Saved ) || ( ! gui->HaveAdapter ) || ( ! gui->Adapter.Ready ) )
+		{
+			return;
+		}
+
+		settings.Selected = TRUE;
+
+		memcpy ( settings.Local, gui->Adapter.Address, sizeof ( settings.Local ) );
+
+		memcpy ( settings.Peer, peer->Address, sizeof ( settings.Peer ) );
+	}
 
 	result = gui->Bluetooth->control_AudioOutput ( &settings, TRUE );
 
@@ -88,7 +101,8 @@ SaveAudioOutput ( struct PrefsWindow * gui )
 	{
 		gui->AudioOutput = settings;
 
-		Prefs_SetStatus ( gui, "Bluetooth audio output saved." );
+		Prefs_SetStatus ( gui, select ? "System audio output saved. Playback connects when an app starts." :
+			"Bluetooth system audio output cleared." );
 
 		Prefs_RefreshAudio ( gui );
 	}
@@ -178,7 +192,8 @@ Prefs_AudioAction ( struct PrefsWindow * gui, ULONG id )
 	switch ( id )
 	{
 		case GAD_AUDIO_OUTPUT:
-			SaveAudioOutput ( gui );
+		case GAD_AUDIO_CLEAR:
+			SaveAudioOutput ( gui, id == GAD_AUDIO_OUTPUT );
 			break;
 
 		case GAD_AUDIO_PLAY:

@@ -19,6 +19,9 @@
 #define L2CAP_CONNECT_ID  1
 #define L2CAP_CONFIG_ID	  2
 
+#define L2CAP_FIRST_REPLY_US 3000000U
+#define L2CAP_FINAL_REPLY_US 9000000U
+
 // --
 
 enum BTHCIResult
@@ -102,11 +105,27 @@ BT2_ConfigurePeer ( struct BTL2CAPLink * link, const struct BTL2CAPSignal * sign
 
 // --
 
-enum BTHCIResult
-BT2_OpenChannel ( struct BTL2CAPLink * link, uint16_t psm, uint16_t localCID, uint16_t * remoteCID, struct BTHCIError * error )
+static void
+SetReplyWindow ( struct BTL2CAPReadWindow * window, uint32_t duration )
+{
+	window->Deadline = window->Now ( window->Context ) + duration;
+	window->AssemblyDeadline = window->Deadline;
+
+	if ( duration == L2CAP_FIRST_REPLY_US )
+	{
+		window->AssemblyDeadline += L2CAP_FINAL_REPLY_US - L2CAP_FIRST_REPLY_US;
+	}
+}
+
+// --
+
+static enum BTHCIResult
+OpenChannel ( struct BTL2CAPLink * link, uint16_t psm, uint16_t localCID, uint16_t * remoteCID,
+	uint32_t (*now)(void *), void *context, struct BTHCIError * error )
 {
 	struct BTL2CAPPacket pdu;
 	struct BTL2CAPSignal signal;
+	struct BTL2CAPReadWindow window;
 	enum BTHCIResult	 result;
 
 	const uint8_t * cursor;
@@ -114,17 +133,22 @@ BT2_OpenChannel ( struct BTL2CAPLink * link, uint16_t psm, uint16_t localCID, ui
 	uint32_t		remaining;
 	uint32_t		reads;
 	uint16_t		status;
+	uint16_t		cid;
 	int				localReady;
 	int				peerReady;
+	int				mayRetry;
 
 	*remoteCID	  = 0;
 	localReady	  = 0;
 	peerReady	  = 0;
+	mayRetry	  = now != 0;
 	reads		  = 256;
 	parameters[0] = psm & 0xff;
 	parameters[1] = psm >> 8;
 	parameters[2] = localCID & 0xff;
 	parameters[3] = localCID >> 8;
+	window.Now = now;
+	window.Context = context;
 
 	result = BT2_WriteSignal ( link, L2CAP_CONNECT_REQ, L2CAP_CONNECT_ID, parameters, sizeof ( parameters ), error );
 
@@ -133,9 +157,37 @@ BT2_OpenChannel ( struct BTL2CAPLink * link, uint16_t psm, uint16_t localCID, ui
 		return ( result );
 	}
 
+	if ( now )
+	{
+		SetReplyWindow ( &window, L2CAP_FIRST_REPLY_US );
+	}
+
 	while ( reads )
 	{
-		result = BT2_ReadL2CAP ( link, &pdu, &reads, error );
+		if ( now )
+		{
+			result = BT2_ReadL2CAPWindow ( link, &pdu, &reads, &window, error );
+		}
+		else
+		{
+			result = BT2_ReadL2CAP ( link, &pdu, &reads, error );
+		}
+
+		if ( ( mayRetry ) && ( reads ) && ( ! window.Partial ) &&
+			( result == BT_ACL_READ_ERROR ) && ( error->TransportError == BT_HCI_TRANSPORT_TIMEOUT ) )
+		{
+			mayRetry = 0;
+
+			result = BT2_WriteSignal ( link, *remoteCID ? L2CAP_CONFIG_REQ : L2CAP_CONNECT_REQ,
+				*remoteCID ? L2CAP_CONFIG_ID : L2CAP_CONNECT_ID, parameters, sizeof ( parameters ), error );
+
+			if ( result == BT_HCI_OK )
+			{
+				SetReplyWindow ( &window, L2CAP_FINAL_REPLY_US );
+
+				continue;
+			}
+		}
 
 		if ( result != BT_HCI_OK )
 		{
@@ -159,6 +211,12 @@ BT2_OpenChannel ( struct BTL2CAPLink * link, uint16_t psm, uint16_t localCID, ui
 
 				if ( status == 1 ) // Pending.
 				{
+					if ( ( mayRetry ) && ( now ) )
+					{
+						SetReplyWindow ( &window, L2CAP_FINAL_REPLY_US );
+					}
+
+					mayRetry = 0;
 					continue;
 				}
 
@@ -169,13 +227,15 @@ BT2_OpenChannel ( struct BTL2CAPLink * link, uint16_t psm, uint16_t localCID, ui
 					return ( BT_L2CAP_REJECTED );
 				}
 
-				*remoteCID = BT_ReadLE16 ( signal.Data );
+				cid = BT_ReadLE16 ( signal.Data );
 
-				if ( *remoteCID < 0x0040 )
+				if ( cid < 0x0040 )
 				{
 					return ( BT_HCI_INVALID_REPLY );
 				}
 
+				*remoteCID = cid;
+				mayRetry = now != 0;
 				parameters[0] = *remoteCID & 0xff;
 				parameters[1] = *remoteCID >> 8;
 				parameters[2] = 0;
@@ -183,6 +243,11 @@ BT2_OpenChannel ( struct BTL2CAPLink * link, uint16_t psm, uint16_t localCID, ui
 
 				// Empty options request Basic Mode and the default 672-byte MTU.
 				result = BT2_WriteSignal ( link, L2CAP_CONFIG_REQ, L2CAP_CONFIG_ID, parameters, sizeof ( parameters ), error );
+
+				if ( ( result == BT_HCI_OK ) && ( now ) )
+				{
+					SetReplyWindow ( &window, L2CAP_FIRST_REPLY_US );
+				}
 			}
 			else if ( ( signal.Code == L2CAP_CONFIG_REQ ) && ( signal.ID ) && ( signal.Length >= 4 ) && ( *remoteCID )
 					  && ( BT_ReadLE16 ( signal.Data ) == localCID ) )
@@ -195,6 +260,13 @@ BT2_OpenChannel ( struct BTL2CAPLink * link, uint16_t psm, uint16_t localCID, ui
 					  && ( *remoteCID ) && ( BT_ReadLE16 ( signal.Data ) == localCID ) )
 			{
 				status = BT_ReadLE16 ( signal.Data + 4 );
+
+				if ( ( mayRetry ) && ( now ) )
+				{
+					SetReplyWindow ( &window, L2CAP_FINAL_REPLY_US );
+				}
+
+				mayRetry = 0;
 
 				if ( status == 4 ) // Pending.
 				{
@@ -240,6 +312,23 @@ BT2_OpenChannel ( struct BTL2CAPLink * link, uint16_t psm, uint16_t localCID, ui
 	}
 
 	return ( BT_HCI_INVALID_REPLY );
+}
+
+// --
+
+enum BTHCIResult
+BT2_OpenChannel ( struct BTL2CAPLink * link, uint16_t psm, uint16_t localCID, uint16_t * remoteCID, struct BTHCIError * error )
+{
+	return ( OpenChannel ( link, psm, localCID, remoteCID, 0, 0, error ) );
+}
+
+// --
+
+enum BTHCIResult
+BT2_OpenTimedChannel ( struct BTL2CAPLink * link, uint16_t psm, uint16_t localCID, uint16_t * remoteCID,
+	uint32_t (*now)(void *), void *context, struct BTHCIError * error )
+{
+	return ( OpenChannel ( link, psm, localCID, remoteCID, now, context, error ) );
 }
 
 // --

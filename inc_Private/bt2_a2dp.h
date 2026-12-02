@@ -23,10 +23,16 @@ struct BTAudioSource
 	int (*Skip)( void *file, uint32_t length );
 	void *Clock;
 	int (*Pace)( void *clock, uint32_t microseconds );
+	uint32_t (*Now)( void *clock );
 	struct BTAudioPlayback *Request;
+	const char *Stage;
+	int CreditReadFailed;
 	uint32_t BytesLeft;
 	uint16_t Channels;
 	uint8_t Live;
+	uint8_t Ended;
+	uint8_t RequireBond;
+	void (*Sent)( void *file, uint32_t frames );
 };
 
 struct BTAVDTPSession

@@ -22,6 +22,13 @@
 #define HCI_AUTHENTICATION_REQUESTED	  0x0411
 #define HCI_SET_CONNECTION_ENCRYPTION	  0x0413
 
+#define HCI_IO_CAPABILITY_REPLY         0x042b
+#define HCI_CONFIRMATION_REPLY          0x042c
+#define HCI_CONFIRMATION_NEGATIVE_REPLY 0x042d
+#define HCI_PASSKEY_NEGATIVE_REPLY      0x042f
+#define HCI_OOB_NEGATIVE_REPLY          0x0433
+#define HCI_IO_CAPABILITY_NEGATIVE_REPLY 0x0434
+
 #define HCI_EVENT_CONNECTION_COMPLETE	  0x03
 #define HCI_EVENT_DISCONNECTION_COMPLETE  0x05
 #define HCI_EVENT_AUTHENTICATION_COMPLETE 0x06
@@ -29,7 +36,16 @@
 #define HCI_EVENT_PIN_CODE_REQUEST		  0x16
 #define HCI_EVENT_LINK_KEY_REQUEST		  0x17
 #define HCI_EVENT_LINK_KEY_NOTIFICATION	  0x18
+#define HCI_EVENT_IO_CAPABILITY_REQUEST  0x31
+#define HCI_EVENT_IO_CAPABILITY_RESPONSE 0x32
+#define HCI_EVENT_CONFIRMATION_REQUEST   0x33
+#define HCI_EVENT_PASSKEY_REQUEST        0x34
+#define HCI_EVENT_OOB_REQUEST            0x35
+#define HCI_EVENT_SIMPLE_PAIRING_COMPLETE 0x36
+
 #define HCI_DEBUG_COMBINATION_KEY		  3
+#define HCI_JUST_WORKS_P192_KEY 4
+#define HCI_JUST_WORKS_P256_KEY 7
 
 // --
 
@@ -72,6 +88,148 @@ SendPairCommand ( const struct BTHCITransport * transport, uint16_t opcode, uint
 	error->TransportError = transport->StartCommand ( transport->Context, command, length + 3U );
 
 	return ( error->TransportError ? BT_HCI_WRITE_ERROR : BT_HCI_OK );
+}
+
+// --
+
+static enum BTHCIResult
+EnableSimplePairing ( const struct BTHCITransport * transport, int required, struct BTHCIError * error )
+{
+	enum BTHCIResult result;
+
+	// Retain the reset event mask and add the six Secure Simple Pairing events.
+	static const uint8_t mask[] = { 0x01, 0x0c, 8, 0xff, 0xff, 0xff, 0xff, 0xff, 0x1f, 0x3f, 0 };
+	static const uint8_t mode[] = { 0x56, 0x0c, 1, 1 };
+	uint8_t reply[1];
+
+	result = BT2_CompleteCommand ( transport, mode, sizeof ( mode ), reply, sizeof ( reply ), error );
+
+	if ( result == BT_HCI_OK )
+	{
+		return ( BT2_CompleteCommand ( transport, mask, sizeof ( mask ), reply, sizeof ( reply ), error ) );
+	}
+
+	if ( ( result == BT_HCI_COMMAND_ERROR ) && ( ( error->Status == 0x01 ) || ( error->Status == 0x11 ) ) )
+	{
+		// A saved legacy key can still be used with a pre-SSP controller.
+		return ( required ? BT_HCI_UNSUPPORTED : BT_HCI_OK );
+	}
+
+	return ( result );
+}
+
+// --
+
+static enum BTHCIResult
+SimplePairingEvent ( const struct BTHCITransport * transport, const struct BTPairRequest * pair, struct BTPairKeys * keys,
+	const uint8_t * event, uint32_t length, struct BTHCIError * error )
+{
+	enum BTHCIResult result;
+
+	uint8_t command[12];
+	uint8_t size;
+	uint16_t opcode;
+	uint32_t byte;
+	int allowed;
+
+	if ( event[0] == HCI_EVENT_SIMPLE_PAIRING_COMPLETE )
+	{
+		if ( ( length != 9 ) || ( ! MatchesAddress ( pair, &event[3] ) ) )
+		{
+			return ( BT_HCI_OK );
+		}
+
+		if ( event[2] )
+		{
+			error->Status = event[2];
+
+			return ( BT_HCI_COMMAND_ERROR );
+		}
+
+		if ( ( keys ) && ( keys->JustWorks ) && ( keys->Confirmed ) )
+		{
+			keys->Complete = 1;
+		}
+
+		return ( BT_HCI_OK );
+	}
+
+	if ( ( length < 8 ) || ( ! MatchesAddress ( pair, &event[2] ) ) )
+	{
+		return ( BT_HCI_OK );
+	}
+
+	allowed = ( keys ) && ( keys->JustWorks );
+
+	if ( event[0] == HCI_EVENT_IO_CAPABILITY_RESPONSE )
+	{
+		if ( allowed )
+		{
+			// A peer that needs MITM protection or OOB data needs a different association model.
+			keys->PeerAllows = ( length == 11 ) && ( event[8] <= 4 ) && ( ! event[9] ) &&
+				( ( event[10] == 2 ) || ( event[10] == 4 ) );
+		}
+
+		return ( BT_HCI_OK );
+	}
+
+	for ( byte = 0; byte < 6; byte++ )
+	{
+		command[3 + byte] = event[2 + byte];
+	}
+
+	size = 6;
+
+	if ( ( event[0] == HCI_EVENT_IO_CAPABILITY_REQUEST ) && ( length == 8 ) )
+	{
+		if ( allowed )
+		{
+			opcode = HCI_IO_CAPABILITY_REPLY;
+			command[9] = 3;  // NoInputNoOutput
+			command[10] = 0; // No out-of-band data
+			command[11] = 2; // Dedicated bonding, MITM protection not required
+			size = 9;
+		}
+		else
+		{
+			opcode = HCI_IO_CAPABILITY_NEGATIVE_REPLY;
+			command[9] = 0x18; // Pairing not allowed
+			size = 7;
+		}
+	}
+	else if ( ( event[0] == HCI_EVENT_CONFIRMATION_REQUEST ) && ( length == 12 ) )
+	{
+		opcode = ( ( allowed ) && ( keys->CapabilityReplied ) && ( keys->PeerAllows ) ) ?
+			HCI_CONFIRMATION_REPLY : HCI_CONFIRMATION_NEGATIVE_REPLY;
+	}
+	else if ( ( event[0] == HCI_EVENT_PASSKEY_REQUEST ) && ( length == 8 ) )
+	{
+		opcode = HCI_PASSKEY_NEGATIVE_REPLY;
+	}
+	else if ( ( event[0] == HCI_EVENT_OOB_REQUEST ) && ( length == 8 ) )
+	{
+		opcode = HCI_OOB_NEGATIVE_REPLY;
+	}
+	else
+	{
+		return ( BT_HCI_OK );
+	}
+
+	result = SendPairCommand ( transport, opcode, command, size, error );
+
+	if ( result == BT_HCI_OK )
+	{
+		if ( opcode == HCI_IO_CAPABILITY_REPLY )
+		{
+			keys->CapabilityReplied = 1;
+		}
+		else if ( opcode == HCI_CONFIRMATION_REPLY )
+		{
+			keys->Confirmed = 1;
+		}
+	}
+
+	return ( result );
 }
 
 // --
@@ -190,7 +348,10 @@ WaitPairEvent ( const struct BTHCITransport * transport, const struct BTPairRequ
 		{
 			opcode = ReadLE16 ( &event[3] );
 
-			if ( ( ( opcode >= HCI_LINK_KEY_REPLY ) && ( opcode <= HCI_PIN_CODE_NEGATIVE_REPLY ) ) && ( event[5] ) )
+			if ( ( event[5] ) && ( ( ( opcode >= HCI_LINK_KEY_REPLY ) && ( opcode <= HCI_PIN_CODE_NEGATIVE_REPLY ) ) ||
+				( opcode == HCI_IO_CAPABILITY_REPLY ) || ( opcode == HCI_CONFIRMATION_REPLY ) ||
+				( opcode == HCI_CONFIRMATION_NEGATIVE_REPLY ) || ( opcode == HCI_PASSKEY_NEGATIVE_REPLY ) ||
+				( opcode == HCI_OOB_NEGATIVE_REPLY ) || ( opcode == HCI_IO_CAPABILITY_NEGATIVE_REPLY ) ) )
 			{
 				error->Opcode = opcode;
 				error->Status = event[5];
@@ -202,6 +363,7 @@ WaitPairEvent ( const struct BTHCITransport * transport, const struct BTPairRequ
 		if ( ( event[0] == HCI_EVENT_LINK_KEY_NOTIFICATION ) && ( length == 25 ) )
 		{
 			if ( ( keys ) && ( ! keys->Saved ) && ( event[24] != HCI_DEBUG_COMBINATION_KEY )
+				 && ( ( ! keys->JustWorks ) || ( ( keys->Confirmed ) && ( ( event[24] == HCI_JUST_WORKS_P192_KEY ) || ( event[24] == HCI_JUST_WORKS_P256_KEY ) ) ) )
 				 && ( MatchesAddress ( pair, &event[2] ) ) )
 			{
 				for ( byte = 0; byte < BT_LINK_KEY_SIZE; byte++ )
@@ -216,6 +378,21 @@ WaitPairEvent ( const struct BTHCITransport * transport, const struct BTPairRequ
 			{
 				( (volatile uint8_t *)event )[8 + byte] = 0;
 			}
+
+			continue;
+		}
+
+		if ( ( expected != HCI_EVENT_DISCONNECTION_COMPLETE ) &&
+			( event[0] >= HCI_EVENT_IO_CAPABILITY_REQUEST ) && ( event[0] <= HCI_EVENT_SIMPLE_PAIRING_COMPLETE ) )
+		{
+			result = SimplePairingEvent ( transport, pair, keys, event, length, error );
+
+			if ( result != BT_HCI_OK )
+			{
+				return ( result );
+			}
+
+			error->Opcode = operation;
 
 			continue;
 		}
@@ -298,6 +475,16 @@ BT2_OpenClassicLink ( const struct BTHCITransport * transport, const struct BTPa
 
 	uint8_t	 command[16];
 	uint32_t byte;
+
+	if ( ( keys ) && ( ( keys->Saved ) || ( keys->JustWorks ) ) )
+	{
+		result = EnableSimplePairing ( transport, keys->JustWorks, error );
+
+		if ( result != BT_HCI_OK )
+		{
+			return ( result );
+		}
+	}
 
 	for ( byte = 0; byte < sizeof ( pair->Address ); byte++ )
 	{
@@ -432,7 +619,7 @@ BT2_PairWithKeys ( const struct BTHCITransport * transport, const struct BTPairR
 
 	uint16_t handle;
 
-	if ( ( ! pair ) || ( pair->PINLength > BT_PIN_MAX ) || ( ( ! pair->PINLength ) && ( ( ! keys ) || ( ! keys->Saved ) ) ) )
+	if ( ( ! pair ) || ( pair->PINLength > BT_PIN_MAX ) || ( ( ! pair->PINLength ) && ( ( ! keys ) || ( ( ! keys->Saved ) && ( ! keys->JustWorks ) ) ) ) )
 	{
 		return ( BT_HCI_INVALID_ARGUMENT );
 	}
@@ -453,6 +640,11 @@ BT2_PairWithKeys ( const struct BTHCITransport * transport, const struct BTPairR
 		*error = cleanupError;
 
 		return ( cleanupResult );
+	}
+
+	if ( ( result == BT_HCI_OK ) && ( keys ) && ( keys->JustWorks ) && ( ! keys->Complete ) )
+	{
+		return ( BT_HCI_INVALID_REPLY );
 	}
 
 	return ( result );

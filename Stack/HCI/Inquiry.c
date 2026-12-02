@@ -16,12 +16,15 @@
 #define HCI_INQUIRY_CANCEL		   0x0402
 #define HCI_EVENT_INQUIRY_COMPLETE 0x01
 #define HCI_EVENT_INQUIRY_RESULT   0x02
+#define HCI_EVENT_INQUIRY_RSSI     0x22
+#define HCI_EVENT_INQUIRY_EXTENDED 0x2f
 #define HCI_INQUIRY_RESPONSE_SIZE  14U
+#define HCI_INQUIRY_EIR_SIZE       240U
 
 // --
 
 static void
-AddResponse ( struct BTInquiryResult * inquiry, const uint8_t * response )
+AddResponse ( struct BTInquiryResult * inquiry, const uint8_t * response, uint32_t classOffset )
 {
 	struct BTInquiryDevice * device;
 
@@ -61,8 +64,9 @@ AddResponse ( struct BTInquiryResult * inquiry, const uint8_t * response )
 	}
 
 	device->PageScanRepetitionMode = response[6];
-	device->ClassOfDevice		   = response[9] | ( (uint32_t)response[10] << 8 ) | ( (uint32_t)response[11] << 16 );
-	device->ClockOffset			   = ( response[12] | ( (uint16_t)response[13] << 8 ) ) & 0x7fff;
+	response += classOffset;
+	device->ClassOfDevice		   = response[0] | ( (uint32_t)response[1] << 8 ) | ( (uint32_t)response[2] << 16 );
+	device->ClockOffset			   = ( response[3] | ( (uint16_t)response[4] << 8 ) ) & 0x7fff;
 }
 
 // --
@@ -128,7 +132,7 @@ BT_Inquiry ( const struct BTHCITransport * transport, struct BTInquiryResult * i
 			return ( error->Status ? BT_HCI_COMMAND_ERROR : BT_HCI_OK );
 		}
 
-		if ( event[0] == HCI_EVENT_INQUIRY_RESULT )
+		if ( ( event[0] == HCI_EVENT_INQUIRY_RESULT ) || ( event[0] == HCI_EVENT_INQUIRY_RSSI ) )
 		{
 			if ( ( length < 3 ) || ( length != 3 + event[2] * HCI_INQUIRY_RESPONSE_SIZE ) )
 			{
@@ -139,8 +143,20 @@ BT_Inquiry ( const struct BTHCITransport * transport, struct BTInquiryResult * i
 
 			for ( index = 0; index < event[2]; index++ )
 			{
-				AddResponse ( inquiry, &event[3 + index * HCI_INQUIRY_RESPONSE_SIZE] );
+				AddResponse ( inquiry, &event[3 + index * HCI_INQUIRY_RESPONSE_SIZE],
+					event[0] == HCI_EVENT_INQUIRY_RESULT ? 9 : 8 );
 			}
+		}
+		else if ( event[0] == HCI_EVENT_INQUIRY_EXTENDED )
+		{
+			if ( ( length != 3 + HCI_INQUIRY_RESPONSE_SIZE + HCI_INQUIRY_EIR_SIZE ) || ( event[2] != 1 ) )
+			{
+				result = BT_HCI_INVALID_REPLY;
+
+				break;
+			}
+
+			AddResponse ( inquiry, &event[3], 8 );
 		}
 	}
 

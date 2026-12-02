@@ -209,7 +209,7 @@ BT2_QueueProbe ( struct Bluetooth2Base * base, struct BT2MasterRequest * request
 	}
 	else if ( probe->PCM )
 	{
-		probe->Message.mn_Length = offsetof ( struct BTControllerProbe, HID );
+		probe->Message.mn_Length = request->RoutedPCM ? sizeof ( *probe ) : offsetof ( struct BTControllerProbe, HID );
 	}
 	else if ( probe->HID )
 	{
@@ -217,7 +217,7 @@ BT2_QueueProbe ( struct Bluetooth2Base * base, struct BT2MasterRequest * request
 	}
 	else if ( probe->Share )
 	{
-		probe->Message.mn_Length = sizeof ( *probe );
+		probe->Message.mn_Length = offsetof ( struct BTControllerProbe, AudioRoute );
 	}
 
 	probe->Result = BT_HCI_NO_CONTROLLER;
@@ -257,6 +257,7 @@ BT2_QueueProbe ( struct Bluetooth2Base * base, struct BT2MasterRequest * request
 		 || ( ( probe->LE ) && ( ! ( controller->Capabilities & BT2_CAP_LE ) ) )
 		 || ( ( probe->Audio ) && ( ! ( controller->Capabilities & BT2_CAP_A2DP ) ) )
 		 || ( ( probe->PCM ) && ( ! ( controller->Capabilities & BT2_CAP_PCM ) ) )
+		 || ( ( request->RoutedPCM ) && ( ! ( controller->Capabilities & BT2_CAP_PCM_ROUTE ) ) )
 		 || ( ( probe->HID )
 			  && ( ! ( controller->Capabilities & ( probe->HID->Seconds ? BT2_CAP_HID : BT2_CAP_HID_INPUT ) ) ) ) )
 	{
@@ -310,9 +311,9 @@ BT2_RetireProbe ( struct Bluetooth2Base * base, struct BTController * controller
 
 // --
 
-enum BTHCIResult
-BT2_RequestForController ( struct Bluetooth2Base * base, U32 unit, const struct BTController * expected,
-						   struct BTControllerLocation * location, struct BTControllerProbe * probe )
+static enum BTHCIResult
+RequestForController ( struct Bluetooth2Base * base, U32 unit, const struct BTController * expected,
+						   struct BTControllerLocation * location, struct BTControllerProbe * probe, S32 routed )
 {
 	struct BT2MasterRequest request;
 	struct BTController *	controller;
@@ -339,6 +340,8 @@ BT2_RequestForController ( struct Bluetooth2Base * base, U32 unit, const struct 
 	request.Expected			= expected;
 	request.Probe				= probe;
 	request.Route				= location;
+
+	request.RoutedPCM = routed;
 
 	request.Caller = base->Exec->FindTask ( NULL );
 
@@ -378,6 +381,24 @@ BT2_RequestForController ( struct Bluetooth2Base * base, U32 unit, const struct 
 	base->Exec->FreeSysObject ( ASOT_PORT, reply );
 
 	return ( probe->Result );
+}
+
+// --
+
+enum BTHCIResult
+BT2_RequestForController ( struct Bluetooth2Base * base, U32 unit, const struct BTController * expected,
+	struct BTControllerLocation * location, struct BTControllerProbe * probe )
+{
+	return ( RequestForController ( base, unit, expected, location, probe, FALSE ) );
+}
+
+// --
+
+enum BTHCIResult
+BT2_RequestPCMRoute ( struct Bluetooth2Base * base, const struct BTController * controller,
+	struct BTControllerLocation * location, struct BTControllerProbe * probe )
+{
+	return ( RequestForController ( base, controller->Unit, controller, location, probe, TRUE ) );
 }
 
 // --

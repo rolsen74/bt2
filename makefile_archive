@@ -1,4 +1,6 @@
 ARCHIVE ?= $(CURDIR)/bt2.lha
+TEST_PACKAGE ?= 0
+RTL8761CU := Firmware/RTL8761CU
 
 .PHONY: all build_archive
 
@@ -11,9 +13,13 @@ build_archive:
 	archive="$(abspath $(ARCHIVE))"; \
 	stage=$$(mktemp -d "$$(dirname "$$archive")/.bt2-archive.XXXXXX"); \
 	trap 'rm -rf "$$stage"' 0; \
-	mkdir -p "$$stage/bt2/Kickstart" "$$stage/bt2/Prefs"; \
+	mkdir -p "$$stage/bt2/Kickstart" "$$stage/bt2/Prefs" "$$stage/bt2/Devs/Firmware"; \
 	cp bin/bluetooth2.kmod "$$stage/bt2/Kickstart/"; \
 	cp Programs/BluetoothPrefs/bin/Bluetooth2 Programs/BluetoothPrefs/Bluetooth2.info "$$stage/bt2/Prefs/"; \
-	cp ThirdParty/libsbc/LICENSE "$$stage/bt2/libsbc.license"; \
+	cp "$(RTL8761CU)/rtl8761cu_fw.bin" "$(RTL8761CU)/rtl8761cu_config.bin" \
+		"$(RTL8761CU)/rtl8761cu_fw.license" "$$stage/bt2/Devs/Firmware/"; \
+	if [ "$(TEST_PACKAGE)" != 1 ]; then \
+		cp ThirdParty/libsbc/LICENSE "$$stage/bt2/libsbc.license"; \
+	fi; \
 	(cd "$$stage" && lha a bt2.lha bt2 && lha t bt2.lha); \
 	mv -f "$$stage/bt2.lha" "$$archive"

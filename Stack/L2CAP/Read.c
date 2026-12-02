@@ -22,25 +22,51 @@
 // --
 
 static enum BTHCIResult
-ReadACLFrame ( const struct BTACLTransport * transport, uint8_t * packet, uint32_t * length, uint32_t * reads,
-			   struct BTHCIError * error )
+ReadACLFrame ( const struct BTL2CAPLink * link, uint8_t * packet, uint32_t * length, uint32_t * reads,
+			   struct BTL2CAPReadWindow * window, int assembling, struct BTHCIError * error )
 {
 	const uint8_t * chunk;
 	uint32_t		chunkLength;
 	uint32_t		total;
 	uint32_t		byte;
+	uint32_t		deadline;
 
 	*length = 0;
 	total	= HCI_ACL_PACKET_MAX;
 
 	while ( *reads )
 	{
+		if ( BT2_LinkCancelled ( link ) )
+		{
+			return ( BT_RFCOMM_CANCELLED );
+		}
+
+		if ( window->Now )
+		{
+			// A reply already on the wire gets a bounded window to finish.
+			deadline = ( assembling || *length ) ? window->AssemblyDeadline : window->Deadline;
+
+			if ( (int32_t)( window->Now ( window->Context ) - deadline ) >= 0 )
+			{
+				error->TransportError = BT_HCI_TRANSPORT_TIMEOUT;
+
+				return ( BT_ACL_READ_ERROR );
+			}
+		}
+
 		( *reads )--;
 
-		error->TransportError = transport->ReadACLChunk ( transport->HCI.Context, &chunk, &chunkLength );
+		error->TransportError = link->Transport->ReadACLChunk ( link->Transport->HCI.Context, &chunk, &chunkLength );
 
 		if ( error->TransportError )
 		{
+			// A USB poll may time out between chunks of the same HCI packet.
+			if ( ( error->TransportError == BT_HCI_TRANSPORT_TIMEOUT ) &&
+				( ( window->Now ) || ( ++window->Timeouts < window->TimeoutLimit ) ) )
+			{
+				continue;
+			}
+
 			return ( BT_ACL_READ_ERROR );
 		}
 
@@ -72,19 +98,18 @@ ReadACLFrame ( const struct BTACLTransport * transport, uint8_t * packet, uint32
 		}
 	}
 
-	return ( BT_HCI_INVALID_REPLY );
+	return ( error->TransportError ? BT_ACL_READ_ERROR : BT_HCI_INVALID_REPLY );
 }
 
 // --
 
 enum BTHCIResult
-BT2_ReadL2CAPWithTimeouts ( struct BTL2CAPLink * link, struct BTL2CAPPacket * pdu, uint32_t * reads, uint32_t retryLimit,
-							struct BTHCIError * error )
+BT2_ReadL2CAPWindow ( struct BTL2CAPLink * link, struct BTL2CAPPacket * pdu, uint32_t * reads,
+	struct BTL2CAPReadWindow * window, struct BTHCIError * error )
 {
 	enum BTHCIResult result;
 
 	uint8_t	 packet[HCI_ACL_PACKET_MAX];
-	uint32_t timeouts;
 	uint32_t length;
 	uint32_t used;
 	uint32_t byte;
@@ -92,28 +117,21 @@ BT2_ReadL2CAPWithTimeouts ( struct BTL2CAPLink * link, struct BTL2CAPPacket * pd
 	uint16_t pduLength;
 	int		 assembling;
 
-	timeouts	  = 0;
+	link->CreditReadFailed = 0;
+	window->Partial = 0;
 	used		  = 0;
 	assembling	  = 0;
 	error->Opcode = 0;
 	error->Status = 0;
+	error->TransportError = 0;
 
 	while ( *reads )
 	{
-		if ( BT2_LinkCancelled ( link ) )
-		{
-			return ( BT_RFCOMM_CANCELLED );
-		}
-
-		result = ReadACLFrame ( link->Transport, packet, &length, reads, error );
+		result = ReadACLFrame ( link, packet, &length, reads, window, assembling, error );
 
 		if ( result != BT_HCI_OK )
 		{
-			if ( ( result == BT_ACL_READ_ERROR ) && ( error->TransportError == BT_HCI_TRANSPORT_TIMEOUT ) && ( ! length )
-				 && ( ++timeouts < retryLimit ) )
-			{
-				continue;
-			}
+			window->Partial = ( length || assembling );
 
 			return ( result );
 		}
@@ -171,6 +189,21 @@ BT2_ReadL2CAPWithTimeouts ( struct BTL2CAPLink * link, struct BTL2CAPPacket * pd
 	}
 
 	return ( BT_HCI_INVALID_REPLY );
+}
+
+// --
+
+enum BTHCIResult
+BT2_ReadL2CAPWithTimeouts ( struct BTL2CAPLink * link, struct BTL2CAPPacket * pdu, uint32_t * reads, uint32_t retryLimit,
+	struct BTHCIError * error )
+{
+	struct BTL2CAPReadWindow window;
+
+	window.Now = 0;
+	window.Timeouts = 0;
+	window.TimeoutLimit = retryLimit;
+
+	return ( BT2_ReadL2CAPWindow ( link, pdu, reads, &window, error ) );
 }
 
 // --

@@ -17,6 +17,11 @@
 
 // --
 
+#define BT2_AUDIO_STOP_POLLS 80U
+#define BT2_AUDIO_STOP_POLL_TICKS 5U
+
+// --
+
 static S32
 AddressMatches ( const uint8_t * a, const uint8_t * b )
 {
@@ -123,9 +128,34 @@ BT2_ReadAutoPeer ( struct DOSIFace * dos, const uint8_t * local, uint8_t * peer 
 
 // --
 
+// The controller semaphore protects the exclusive probe and its arguments.
+static struct BTAudioPlayback *
+ActiveAudio ( const struct BTController * controller )
+{
+	struct BTControllerProbe * probe;
+
+	probe = controller->Exclusive;
+
+	if ( ! probe )
+	{
+		return ( NULL );
+	}
+
+	if ( probe->PCM )
+	{
+		return ( &probe->PCM->Audio );
+	}
+
+	return ( probe->Audio );
+}
+
+// --
+
 void
 BT2_FillAdapter ( struct Bluetooth2Base * base, struct BTController * controller, struct BT2PrefsAdapter * entry )
 {
+	struct BTAudioPlayback * audio;
+
 	entry->Unit		  = controller->Unit;
 	entry->State	  = controller->ConnectRequested ? BT2_PREFS_CONNECTING : controller->InputState;
 	entry->LastResult = controller->LastResult;
@@ -135,7 +165,18 @@ BT2_FillAdapter ( struct Bluetooth2Base * base, struct BTController * controller
 
 	base->Exec->CopyMem ( controller->Address, entry->Address, sizeof ( entry->Address ) );
 
-	base->Exec->CopyMem ( controller->Peer, entry->Peer, sizeof ( entry->Peer ) );
+	audio = ActiveAudio ( controller );
+
+	if ( ( audio ) && ( entry->State == BT2_PREFS_IDLE ) )
+	{
+		entry->State = __atomic_load_n ( &audio->Cancel, __ATOMIC_RELAXED ) ? BT2_PREFS_DISCONNECTING : BT2_PREFS_PLAYING;
+
+		base->Exec->CopyMem ( audio->Address, entry->Peer, sizeof ( entry->Peer ) );
+	}
+	else
+	{
+		base->Exec->CopyMem ( controller->Peer, entry->Peer, sizeof ( entry->Peer ) );
+	}
 }
 
 // --
@@ -306,6 +347,7 @@ BT2_PeerActionForAddress ( struct Bluetooth2Base * base, const uint8_t * local, 
 						   enum BT2PrefsAction action )
 {
 	struct BTController *  controller;
+	struct BTAudioPlayback * audio;
 	struct Library *	   library;
 	struct DOSIFace *	   dos;
 	struct BT2StartupShare sharing;
@@ -317,6 +359,7 @@ BT2_PeerActionForAddress ( struct Bluetooth2Base * base, const uint8_t * local, 
 	char	ruleName[BT_SHARE_RULE_NAME_SIZE];
 	S32		matchesAuto;
 	S32		hasBond;
+	U32		waits;
 
 	if ( ( ! local ) || ( ! peer ) || ( action > BT2_PREFS_AUTO_OFF ) )
 	{
@@ -336,6 +379,9 @@ BT2_PeerActionForAddress ( struct Bluetooth2Base * base, const uint8_t * local, 
 
 	AutoName ( autoName, local );
 
+	waits = 0;
+
+retry:
 	base->Exec->ObtainSemaphore ( &base->BondLock );
 
 	matchesAuto = ( BT2_ReadAutoPeer ( dos, local, automatic ) ) && ( AddressMatches ( automatic, peer ) );
@@ -366,6 +412,37 @@ BT2_PeerActionForAddress ( struct Bluetooth2Base * base, const uint8_t * local, 
 	base->Exec->ObtainSemaphore ( &base->ControllerLock );
 
 	controller = BT2_PrefsFindAdapter ( base, local );
+
+	if ( ( controller ) && ( ( action == BT2_PREFS_FORGET ) || ( action == BT2_PREFS_DISCONNECT ) ) )
+	{
+		audio = ActiveAudio ( controller );
+
+		if ( ( audio ) && ( AddressMatches ( audio->Address, peer ) ) )
+		{
+			__atomic_store_n ( &audio->Cancel, 1, __ATOMIC_RELAXED );
+
+			if ( controller->Port )
+			{
+				base->Exec->Signal ( controller->Worker, 1UL << controller->Port->mp_SigBit );
+			}
+
+			base->Exec->ReleaseSemaphore ( &base->ControllerLock );
+
+			result = BT_HCI_CONTROLLER_BUSY;
+
+			if ( waits++ >= BT2_AUDIO_STOP_POLLS )
+			{
+				goto unlock;
+			}
+
+			// Allow the audio worker to retire and release its probe.
+			base->Exec->ReleaseSemaphore ( &base->BondLock );
+
+			dos->Delay ( BT2_AUDIO_STOP_POLL_TICKS );
+
+			goto retry;
+		}
+	}
 
 	if ( ! controller )
 	{
@@ -452,7 +529,7 @@ BT2_PeerActionForAddress ( struct Bluetooth2Base * base, const uint8_t * local, 
 				BT2_ShareRuleName ( ruleName, local, peer );
 
 				if ( ( dos->DeleteVar ( ruleName, BT_BOND_FLAGS | GVF_SAVE_VAR ) || dos->IoErr () == ERROR_OBJECT_NOT_FOUND )
-					 && dos->DeleteVar ( name, BT_BOND_FLAGS | GVF_SAVE_VAR ) )
+					 && BT2_DeletePeerBond ( dos, local, peer, name ) )
 				{
 					result = BT_HCI_OK;
 				}

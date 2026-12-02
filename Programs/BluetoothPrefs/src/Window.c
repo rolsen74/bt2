@@ -111,7 +111,7 @@ BuildControls ( struct PrefsWindow * gui, Object * layout )
 		return ( FALSE );
 	}
 
-	control = NewObject ( gui->Classes[CLASS_BUTTON], NULL, GA_Text, "PIN", GA_ReadOnly, TRUE, BUTTON_Transparent, TRUE,
+	control = NewObject ( gui->Classes[CLASS_BUTTON], NULL, GA_Text, "PIN (optional)", GA_ReadOnly, TRUE, BUTTON_Transparent, TRUE,
 						  BUTTON_BevelStyle, BVS_NONE, TAG_END );
 
 	if ( ! AddChild ( group, control, NULL ) )
@@ -120,6 +120,7 @@ BuildControls ( struct PrefsWindow * gui, Object * layout )
 	}
 
 	control = NewObject ( gui->Classes[CLASS_STRING], NULL, GA_ID, GAD_PIN, GA_TabCycle, TRUE, STRINGA_MaxChars, BT_PIN_MAX + 1,
+						  GA_HintInfo, "Leave blank for speakers without a PIN",
 						  STRINGA_MinVisible, 12, STRINGA_HookType, SHK_PASSWORD, STRINGA_Buffer, gui->PIN, STRINGA_UndoBuffer,
 						  gui->PINUndo, STRINGA_WorkBuffer, gui->PINWork, STRINGA_DisablePopup, TRUE, STRINGA_AllowMarking,
 						  FALSE, TAG_END );
@@ -178,7 +179,8 @@ BuildControls ( struct PrefsWindow * gui, Object * layout )
 
 	group = AddChild ( layout, group, FixedHeight );
 
-	if ( ( ! group ) || ( ! AddButton ( gui, group, GAD_AUDIO_OUTPUT, "Use selected device" ) )
+	if ( ( ! group ) || ( ! AddButton ( gui, group, GAD_AUDIO_OUTPUT, "Use for system audio" ) )
+		 || ( ! AddButton ( gui, group, GAD_AUDIO_CLEAR, "Clear output" ) )
 		 || ( ! AddButton ( gui, group, GAD_AUDIO_PLAY, "Play WAV..." ) )
 		 || ( ! AddButton ( gui, group, GAD_AUDIO_STOP, "Stop" ) ) )
 	{

@@ -34,6 +34,21 @@ struct BTAudioClock
 
 // --
 
+static uint32_t
+AudioTime ( PTR context )
+{
+	struct BTAudioClock * clock;
+	struct TimeVal now;
+
+	clock = context;
+
+	clock->Timer.Interface->GetUpTime ( &now );
+
+	return ( now.Seconds * 1000000U + now.Microseconds );
+}
+
+// --
+
 static int
 PaceAudio ( PTR context, uint32_t microseconds )
 {
@@ -135,6 +150,7 @@ PlayAudioSource ( struct Bluetooth2Base * base, const struct BTACLTransport * tr
 	clock.LatePackets = 0;
 	source->Clock	  = &clock;
 	source->Pace	  = PaceAudio;
+	source->Now	  = AudioTime;
 
 	result = OpenDeadline ( base, &clock.Timer, 0 );
 
@@ -143,11 +159,27 @@ PlayAudioSource ( struct Bluetooth2Base * base, const struct BTACLTransport * tr
 		return ( result );
 	}
 
+	source->Stage = "saved bond lookup";
+	source->CreditReadFailed = 0;
+
 	result = BT2_LoadBondKey ( base, &transport->HCI, audio->Address, key, error );
 
-	if ( ( result == BT_HCI_OK ) || ( result == BT_HCI_NO_SAVED_KEY ) )
+	if ( ( result == BT_HCI_OK ) || ( ( result == BT_HCI_NO_SAVED_KEY ) && ( ! source->RequireBond ) ) )
 	{
 		result = BT2_PlayA2DP ( transport, source, result == BT_HCI_OK ? key : NULL, error );
+	}
+
+	if ( ( result != BT_HCI_OK ) && ( result != BT_RFCOMM_CANCELLED ) &&
+		( ! __atomic_load_n ( &audio->Cancel, __ATOMIC_RELAXED ) ) )
+	{
+		base->Exec->DebugPrintF ( "Bluetooth2 A2DP: %s failed, result %lu, HCI opcode $%04lx, protocol status $%02lx, transport %ld.\n",
+			source->Stage, (U32)result, (U32)error->Opcode, (U32)error->Status, (S32)error->TransportError );
+
+		if ( result == BT_ACL_READ_ERROR )
+		{
+			base->Exec->DebugPrintF ( "Bluetooth2 A2DP: failure while %s.\n",
+				source->CreditReadFailed ? "waiting for controller ACL credits" : "receiving ACL data" );
+		}
 	}
 
 	for ( byte = 0; byte < sizeof ( key ); byte++ )
