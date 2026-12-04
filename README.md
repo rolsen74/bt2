@@ -123,6 +123,20 @@ Simple Pairing, LE connections, and GATT are pending.
 See the [usb2 project](https://github.com/rolsen74/usb2).
 
 
+## Native synchronous audio
+
+The `sco` version 1 interface opens an authenticated Classic ACL link
+using a saved bond, then establishes an SCO/eSCO link for a native client.
+The session callback receives the synchronous handle and the participating
+USB transport. Clients supply HCI voice settings and read or write raw
+isochronous slots. USB2's `USB2Bluetooth SCO=address` command sends silence
+and counts valid returned HCI packets on compatible controllers.
+
+SCO registration is optional, so USB drivers without the new interface
+continue to register their existing services. Physical verification,
+HFP and HSP call control, and Amiga audio routing for synchronous
+sessions are pending.
+
 ## Bluetooth Preferences
 
 Install `Kickstart/bluetooth2.kmod`, `Prefs/Bluetooth2`, and `Prefs/Bluetooth2.info` from `bt2.lha`. USB adapters also need `cls_Bluetooth.Class` and `cls_Bluetooth.Driver`

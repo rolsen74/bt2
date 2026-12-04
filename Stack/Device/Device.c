@@ -10,6 +10,7 @@
 
 #include "bt2_device.h"
 #include <interfaces/bluetooth2audio.h>
+#include <interfaces/bluetooth2sco.h>
 #include "bt2_prefs.h"
 #include "bt2_share.h"
 
@@ -169,7 +170,25 @@ static const struct TagItem AudioRouteTags[] =
 	{ TAG_END, 0 }
 };
 
-const PTR DeviceInterfaces[] = { (PTR)ManagerTags, (PTR)MainTags, (PTR)AudioRouteTags, NULL };
+S32 BT2_SCOAddController( struct Bluetooth2SCOIFace *, struct MsgPort *, const struct BTControllerLocation * );
+enum BTHCIResult BT2_SCOConnect( struct Bluetooth2SCOIFace *, U32, struct BTSCOSession *, struct BTHCIError * );
+enum BTHCIResult BT2_SCORun( struct Bluetooth2SCOIFace *, const struct BTSCOWire *, struct BTSCOSession *, struct BTHCIError * );
+
+static const PTR SCOVectors[] =
+{
+	(PTR)_main_Obtain, (PTR)_main_Release, NULL, NULL,
+	(PTR)BT2_SCOAddController, (PTR)BT2_SCOConnect, (PTR)BT2_SCORun, (PTR)-1
+};
+
+static const struct TagItem SCOTags[] =
+{
+	{ MIT_Name, (Tag)BLUETOOTH2_SCO_INTERFACE },
+	{ MIT_VectorTable, (Tag)SCOVectors },
+	{ MIT_Version, BLUETOOTH2_SCO_VERSION },
+	{ TAG_END, 0 }
+};
+
+const PTR DeviceInterfaces[] = { (PTR)ManagerTags, (PTR)MainTags, (PTR)AudioRouteTags, (PTR)SCOTags, NULL };
 
 // --
 

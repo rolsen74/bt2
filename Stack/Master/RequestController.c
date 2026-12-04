@@ -11,6 +11,7 @@
 #include <stddef.h>
 #include "bt2_all.h"
 #include <interfaces/bluetooth2share.h>
+#include <interfaces/bluetooth2sco.h>
 #include <interfaces/usb2units.h>
 
 // --
@@ -47,6 +48,11 @@ CancelFlag ( const struct BTControllerProbe * probe )
 	{
 		return ( &probe->PCM->Audio.Cancel );
 	}
+	if ( ( probe->Message.mn_Length >= sizeof ( *probe ) ) && ( probe->SCO ) )
+	{
+		return ( &probe->SCO->Cancel );
+	}
+
 	if ( probe->HID )
 	{
 		return ( &probe->HID->Cancel );
@@ -126,7 +132,14 @@ WaitForCancellableReply ( struct Bluetooth2Base * base, struct BTController * co
 
 			if ( BT2_CancelQueued ( base, controller, probe ) )
 			{
-				probe->Result = probe->LE ? BT_LE_CANCELLED : BT_RFCOMM_CANCELLED;
+				if ( ( probe->Message.mn_Length >= sizeof ( *probe ) ) && ( probe->SCO ) )
+				{
+					probe->Result = BT_SCO_CANCELLED;
+				}
+				else
+				{
+					probe->Result = probe->LE ? BT_LE_CANCELLED : BT_RFCOMM_CANCELLED;
+				}
 
 				return;
 			}
@@ -155,7 +168,11 @@ BT2_QueueProbe ( struct Bluetooth2Base * base, struct BT2MasterRequest * request
 
 	probe->Message.mn_Length = offsetof ( struct BTControllerProbe, Pair );
 
-	if ( probe->Pair )
+	if ( request->RoutedPCM == BT2_ROUTE_SCO )
+	{
+		probe->Message.mn_Length = sizeof ( *probe );
+	}
+	else if ( probe->Pair )
 	{
 		probe->Message.mn_Length = offsetof ( struct BTControllerProbe, Bond );
 	}
@@ -209,7 +226,7 @@ BT2_QueueProbe ( struct Bluetooth2Base * base, struct BT2MasterRequest * request
 	}
 	else if ( probe->PCM )
 	{
-		probe->Message.mn_Length = request->RoutedPCM ? sizeof ( *probe ) : offsetof ( struct BTControllerProbe, HID );
+		probe->Message.mn_Length = request->RoutedPCM ? offsetof ( struct BTControllerProbe, SCO ) : offsetof ( struct BTControllerProbe, HID );
 	}
 	else if ( probe->HID )
 	{
@@ -257,7 +274,8 @@ BT2_QueueProbe ( struct Bluetooth2Base * base, struct BT2MasterRequest * request
 		 || ( ( probe->LE ) && ( ! ( controller->Capabilities & BT2_CAP_LE ) ) )
 		 || ( ( probe->Audio ) && ( ! ( controller->Capabilities & BT2_CAP_A2DP ) ) )
 		 || ( ( probe->PCM ) && ( ! ( controller->Capabilities & BT2_CAP_PCM ) ) )
-		 || ( ( request->RoutedPCM ) && ( ! ( controller->Capabilities & BT2_CAP_PCM_ROUTE ) ) )
+		 || ( ( request->RoutedPCM == BT2_ROUTE_PCM ) && ( ! ( controller->Capabilities & BT2_CAP_PCM_ROUTE ) ) )
+		 || ( ( request->RoutedPCM == BT2_ROUTE_SCO ) && ( ! ( controller->Capabilities & BT2_CAP_SCO ) ) )
 		 || ( ( probe->HID )
 			  && ( ! ( controller->Capabilities & ( probe->HID->Seconds ? BT2_CAP_HID : BT2_CAP_HID_INPUT ) ) ) ) )
 	{
@@ -266,14 +284,14 @@ BT2_QueueProbe ( struct Bluetooth2Base * base, struct BT2MasterRequest * request
 		return ( BT_HCI_UNSUPPORTED );
 	}
 
-	if ( ( controller->Worker == caller ) || ( controller->Exclusive ) || ( ( probe->PCM ) && ( controller->Pending ) ) )
+	if ( ( controller->Worker == caller ) || ( controller->Exclusive ) || ( ( ( probe->PCM ) || ( request->RoutedPCM == BT2_ROUTE_SCO ) ) && ( controller->Pending ) ) )
 	{
 		base->Exec->ReleaseSemaphore ( &base->ControllerLock );
 
 		return ( BT_HCI_CONTROLLER_BUSY );
 	}
 
-	if ( ( probe->Share ) || ( probe->PCM ) || ( probe->Audio ) || ( probe->SerialCapture )
+	if ( ( request->RoutedPCM == BT2_ROUTE_SCO ) || ( probe->Share ) || ( probe->PCM ) || ( probe->Audio ) || ( probe->SerialCapture )
 		 || ( ( probe->HID ) && ( ! probe->HID->Seconds ) ) )
 	{
 		controller->Exclusive = probe;
@@ -399,6 +417,15 @@ BT2_RequestPCMRoute ( struct Bluetooth2Base * base, const struct BTController * 
 	struct BTControllerLocation * location, struct BTControllerProbe * probe )
 {
 	return ( RequestForController ( base, controller->Unit, controller, location, probe, TRUE ) );
+}
+
+// --
+
+enum BTHCIResult
+BT2_RequestSCO ( struct Bluetooth2Base * base, U32 unit, struct BTControllerLocation * location,
+	struct BTControllerProbe * probe )
+{
+	return ( RequestForController ( base, unit, NULL, location, probe, BT2_ROUTE_SCO ) );
 }
 
 // --
